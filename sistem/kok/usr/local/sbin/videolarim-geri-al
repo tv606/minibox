@@ -1,0 +1,10 @@
+#!/bin/sh
+# Swaps the menu back to the previous version. Kept separate from the menu
+# itself so that it works even when a new version does not start.
+set -e
+cd /opt/videolarim
+[ -x onceki/videolarim ] || { echo "önceki sürüm yok"; exit 1; }
+o=$(readlink onceki)
+ln -sfn "$o" guncel.yeni
+mv -T guncel.yeni guncel
+rm -f onceki

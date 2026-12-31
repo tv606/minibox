@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Videolarim
+Description=Logo and a small bar
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/videolarim
+ScriptFile=/usr/share/plymouth/themes/videolarim/videolarim.script

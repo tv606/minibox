@@ -1,0 +1,41 @@
+name: Kurulum USB kalibi
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [SURUM, imza.pub, go.mod, 'cmd/**', 'internal/**', 'varlik/**', 'sistem/**', '.github/workflows/kurulum.yml']
+permissions:
+  contents: write
+jobs:
+  kalip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      image: debian:trixie
+      options: --privileged
+    steps:
+      - name: Araclar
+        run: |
+          apt-get update -q
+          apt-get install -yq --no-install-recommends ca-certificates git python3 mmdebstrap squashfs-tools xorriso grub-pc-bin grub-common mtools debian-archive-keyring
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Testler
+        run: go test -short ./...
+      - name: Kalip
+        env:
+          DEPO: ${{ github.repository }}
+        run: |
+          test -f imza.pub || { echo "::error::imza.pub yok. Once yayinci.exe ile anahtar olusturup imza.pub dosyasini depoya yukleyin."; exit 1; }
+          test ! -f imza.gizli || { echo "::error::imza.gizli depoda! Hemen silin ve yeni anahtar olusturun."; exit 1; }
+          sh -c 'bash sistem/kalip-yap.sh "$(cat SURUM)" /var/tmp/minibox-kurulum.iso'
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: kurulum-${{ github.run_number }}
+          name: Kurulum USB ${{ github.run_number }}
+          files: |
+            /var/tmp/minibox-kurulum.iso
+            /var/tmp/minibox-kurulum.iso.sha256

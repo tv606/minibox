@@ -1,0 +1,24 @@
+Window.SetBackgroundTopColor(0.129, 0.102, 0.2);
+Window.SetBackgroundBottomColor(0.129, 0.102, 0.2);
+logo = Image("logo.png");
+l = Sprite(logo);
+cx = Window.GetX() + Window.GetWidth() / 2;
+cy = Window.GetY() + Window.GetHeight() / 2;
+l.SetPosition(cx - logo.GetWidth() / 2, cy - 90, 1);
+yol = Sprite(Image("yol.png"));
+yol.SetPosition(cx - 130, cy + 70, 1);
+dolu.im = Image("dolu.png");
+dolu.sp = Sprite();
+dolu.sp.SetPosition(cx - 130, cy + 70, 2);
+n = 0;
+fun yenile() {
+	global.n++;
+	# The display driver may be swapped during boot; repaint everything often.
+	if (global.n % 20 == 1) {
+		Window.SetBackgroundTopColor(0.129, 0.102, 0.2);
+		Window.SetBackgroundBottomColor(0.129, 0.102, 0.2);
+	}
+	w = Math.Int(260 * (1 - 1 / (1 + global.n / 250)));
+	if (w > 6) dolu.sp.SetImage(dolu.im.Scale(w, 6));
+}
+Plymouth.SetRefreshFunction(yenile);

@@ -1,0 +1,1 @@
+cocuk ALL=(root) NOPASSWD: /usr/local/sbin/videolarim-root, /usr/local/sbin/videolarim-geri-al

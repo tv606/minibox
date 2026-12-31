@@ -1,0 +1,12 @@
+[Unit]
+Description=Security updates, started by the menu while nobody watches
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Nice=19
+IOSchedulingClass=idle
+TimeoutStopSec=15min
+Environment=DEBIAN_FRONTEND=noninteractive
+ExecStart=/usr/bin/apt-get -q update
+ExecStart=/usr/bin/unattended-upgrade
