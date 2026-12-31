@@ -42,7 +42,7 @@ ln -sfn /usr/share/zoneinfo/Europe/Istanbul "$R/etc/localtime"; echo Europe/Ista
 
 O=$R/opt/videolarim
 mkdir -p "$O/surum/$YAPI" "$O/ytdl" "$R/etc/videolarim"
-(cd "$K" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 go build -trimpath -ldflags "-s -w -X main.Yapi=$YAPI" -o "$O/surum/$YAPI/videolarim" ./cmd/videolarim)
+(cd "$K" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 go build -trimpath -buildvcs=false -ldflags "-s -w -X main.Yapi=$YAPI" -o "$O/surum/$YAPI/videolarim" ./cmd/videolarim)
 ln -sfn "/opt/videolarim/surum/$YAPI" "$O/guncel"
 cp "$K/sistem/deneme.mp4" "$O/"
 python3 "$K/sistem/pypi.py" "$O"
