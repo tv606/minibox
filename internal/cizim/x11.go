@@ -34,6 +34,8 @@ type Olay struct {
 	Tus      *Tus
 	X, Y     int
 	Tikla    bool
+	Surukle  bool // moved with the button held
+	Birak    bool
 	Kipirda  bool
 	Yenile   bool
 	Tekerlek int
@@ -89,7 +91,7 @@ func PencereAc(w, h int) (*Pencere, error) {
 	if err != nil {
 		return nil, err
 	}
-	if p.Win, err = kodla(kok, p.Ox, p.Oy, w, h, xproto.EventMaskExposure|xproto.EventMaskKeyPress|xproto.EventMaskButtonPress|xproto.EventMaskPointerMotion|xproto.EventMaskStructureNotify); err != nil {
+	if p.Win, err = kodla(kok, p.Ox, p.Oy, w, h, xproto.EventMaskExposure|xproto.EventMaskKeyPress|xproto.EventMaskButtonPress|xproto.EventMaskButtonRelease|xproto.EventMaskPointerMotion|xproto.EventMaskStructureNotify); err != nil {
 		return nil, err
 	}
 	if p.Video, err = kodla(p.Win, 0, 0, w, h, 0); err != nil {
@@ -161,7 +163,7 @@ func (p *Pencere) Uyanik() { xproto.ForceScreenSaver(p.c, xproto.ScreenSaverRese
 
 func (p *Pencere) VideoGoster() {
 	xproto.MapWindow(p.c, p.Video)
-	xproto.GrabPointer(p.c, false, p.Win, xproto.EventMaskButtonPress|xproto.EventMaskPointerMotion,
+	xproto.GrabPointer(p.c, false, p.Win, xproto.EventMaskButtonPress|xproto.EventMaskButtonRelease|xproto.EventMaskPointerMotion,
 		xproto.GrabModeAsync, xproto.GrabModeAsync, 0, p.bosImlec, xproto.TimeCurrentTime)
 	p.Odak()
 }
@@ -183,7 +185,7 @@ func (p *Pencere) CubukGoster(ac bool) {
 	} else {
 		xproto.UnmapWindow(p.c, p.Cubuk)
 	}
-	xproto.ChangeActivePointerGrab(p.c, k, xproto.TimeCurrentTime, xproto.EventMaskButtonPress|xproto.EventMaskPointerMotion)
+	xproto.ChangeActivePointerGrab(p.c, k, xproto.TimeCurrentTime, xproto.EventMaskButtonPress|xproto.EventMaskButtonRelease|xproto.EventMaskPointerMotion)
 }
 
 func (p *Pencere) Bas(t *Tuval)      { p.gonder(xproto.Drawable(p.Win), t, 0, t.Bounds().Dy()) }
@@ -222,8 +224,13 @@ func (p *Pencere) dinle() {
 			case 4, 5:
 				p.Olaylar <- Olay{Tekerlek: int(e.Detail)*2 - 9}
 			}
+		case xproto.ButtonReleaseEvent:
+			if e.Detail == 1 {
+				p.Olaylar <- Olay{Birak: true, X: int(e.EventX), Y: int(e.EventY)}
+			}
 		case xproto.MotionNotifyEvent:
-			o := Olay{Kipirda: true, X: int(e.EventX), Y: int(e.EventY)}
+			t := e.State&xproto.ButtonMask1 != 0
+			o := Olay{Kipirda: !t, Surukle: t, X: int(e.EventX), Y: int(e.EventY)}
 			select {
 			case p.Olaylar <- o:
 			default: // drop motion when busy

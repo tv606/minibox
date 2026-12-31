@@ -46,6 +46,7 @@ mkdir -p "$O/surum/$YAPI" "$O/ytdl" "$R/etc/videolarim"
 ln -sfn "/opt/videolarim/surum/$YAPI" "$O/guncel"
 cp "$K/sistem/deneme.mp4" "$O/"
 python3 "$K/sistem/pypi.py" "$O"
+chroot "$R" python3 -m compileall -q --invalidation-mode unchecked-hash /opt/videolarim/ytdl
 chmod -R a+rX "$O"
 [ -f "$K/imza.pub" ] && cp "$K/imza.pub" "$R/etc/videolarim/"
 [ -n "${DEPO:-}" ] && echo "$DEPO" > "$R/etc/videolarim/depo.txt"

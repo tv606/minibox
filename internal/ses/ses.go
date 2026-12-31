@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -151,5 +152,27 @@ func var1(f string) bool {
 	return err == nil && i.Size() > 44
 }
 
-// Seviye changes the master volume, e.g. "5%+", "5%-", "toggle".
-func Seviye(d string) { go exec.Command("amixer", "-q", "sset", "Master", d).Run() }
+var duzey = make(chan int, 1)
+
+func init() {
+	go func() {
+		for n := range duzey {
+			exec.Command("amixer", "-q", "-M", "sset", "Master", strconv.Itoa(n)+"%", "unmute").Run()
+		}
+	}()
+}
+
+// Duzey sets the master volume (0-100). Only the latest value matters.
+func Duzey(n int) {
+	for {
+		select {
+		case duzey <- n:
+			return
+		default:
+			select {
+			case <-duzey:
+			default:
+			}
+		}
+	}
+}

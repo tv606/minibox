@@ -3,7 +3,8 @@
 xset s 600 600 +dpms dpms 600 600 600
 setxkbmap tr
 xsetroot -solid '#211A33' 2>/dev/null
-amixer -q sset Master 80% unmute 2>/dev/null
+amixer -q sset PCM 100% unmute 2>/dev/null
+amixer -q sset Headphone 100% unmute 2>/dev/null
 amixer -q sset Speaker 100% unmute 2>/dev/null
 V=/var/lib/videolarim
 K=$V/kayit.txt

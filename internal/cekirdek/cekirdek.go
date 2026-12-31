@@ -56,6 +56,7 @@ type Bolum struct {
 type Ayar struct {
 	Bolumler      []Bolum `json:"bolumler"`
 	GunlukDk      int     `json:"gunluk_dk"` // 0 = no limit
+	SesDuzeyi     int     `json:"ses_duzeyi"`
 	Sesli         bool    `json:"sesli"`
 	NormalYT      bool    `json:"normal_youtube"` // off: only YouTube Kids
 	Pin           string  `json:"pin"`
@@ -94,7 +95,7 @@ type Depo struct {
 
 func Varsayilan() Ayar {
 	b := func(id, ad string) Bolum { return Bolum{ID: id, Ad: ad, Acik: true} }
-	return Ayar{GunlukDk: 60, Sesli: true, Bolumler: []Bolum{
+	return Ayar{GunlukDk: 60, Sesli: true, SesDuzeyi: 80, Bolumler: []Bolum{
 		b("hayvanlar", "Hayvanlar"), b("uzay", "Uzay"), b("deneyler", "Deneyler"),
 		b("cizim", "Çizim"), b("muzik", "Müzik"), b("cizgifilm", "Çizgi film")}}
 }

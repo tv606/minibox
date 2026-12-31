@@ -32,7 +32,11 @@ func (u *Uyg) saniye() {
 			u.yap(func() { u.net = n })
 		}()
 	}
-	if !u.mesgul && u.net {
+	if u.sesKaydet && u.cekilen == nil {
+		u.sesKaydet = false
+		u.d.AyarYaz()
+	}
+	if !u.mesgul && u.net && !u.onHazirla() {
 		u.arkaPlan()
 	}
 }

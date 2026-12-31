@@ -9,13 +9,13 @@ import (
 func TestKaynak(t *testing.T) {
 	for g, b := range map[string]string{
 		"https://www.youtubekids.com/channel/UCabc?hl=tr":      "https://www.youtubekids.com/channel/UCabc/videos",
-		"youtubekids.com/watch?v=jNQXAc9IVRw&list=PLx&hl=tr":   "https://www.youtubekids.com/watch?v=jNQXAc9IVRw",
-		"https://youtubekids.com.evil.com/watch?v=jNQXAc9IVRw": "",
+		"youtubekids.com/watch?v=jNQXAC9IVRw&list=PLx&hl=tr":   "https://www.youtubekids.com/watch?v=jNQXAC9IVRw",
+		"https://youtubekids.com.evil.com/watch?v=jNQXAC9IVRw": "",
 		"@TRTCocuk":             "https://www.youtube.com/@TRTCocuk/videos",
 		"youtube.com/@a/shorts": "https://www.youtube.com/@a/videos",
 		"https://m.youtube.com/channel/UCabc/featured":    "https://www.youtube.com/channel/UCabc/videos",
-		"https://youtu.be/jNQXAc9IVRw?si=1":               "https://www.youtube.com/watch?v=jNQXAc9IVRw",
-		"https://www.youtube.com/watch?v=jNQXAc9IVRw&t=1": "https://www.youtube.com/watch?v=jNQXAc9IVRw",
+		"https://youtu.be/jNQXAC9IVRw?si=1":               "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+		"https://www.youtube.com/watch?v=jNQXAC9IVRw&t=1": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
 		"https://www.youtube.com/playlist?list=PL_1-a":    "https://www.youtube.com/playlist?list=PL_1-a",
 		"https://evil.com/@a":                             "", "file:///etc/passwd": "", "--exec=x": "", "": "", "@": "", "https://youtube.com.evil.com/@a": "",
 	} {

@@ -29,6 +29,13 @@ type Oge struct {
 	Ciz func(t *c.Tuval, odak bool)
 }
 
+// Cubuk is a bar that is dragged with the mouse; the keyboard skips it.
+type Cubuk struct {
+	R   image.Rectangle
+	Cek func(x, y int)
+	Son func() // when released, may be nil
+}
+
 type Ekran struct {
 	Ad    string
 	Kur   func(t *c.Tuval) []Oge // draws the background and returns the items
@@ -40,29 +47,35 @@ type Ekran struct {
 }
 
 type Uyg struct {
-	d       *cekirdek.Depo
-	y       *yt.Yt
-	s       *ses.Ses
-	p       *c.Pencere
-	t       *c.Tuval
-	yigin   []*Ekran
-	ogeler  []Oge
-	is      chan func()
-	oy      *oynatici
-	sonTus  time.Time
-	net     bool
-	canli   bool // running from the USB stick
-	cik     int
-	bitti   bool
-	kirli   bool
-	mesgul  bool
-	zorla   bool
-	netBak  time.Time
-	hatalar []string
-	kuyruk  []cekirdek.Video
-	inen    string
-	pinYan  int
-	pinKil  time.Time
+	d         *cekirdek.Depo
+	y         *yt.Yt
+	s         *ses.Ses
+	p         *c.Pencere
+	t         *c.Tuval
+	yigin     []*Ekran
+	ogeler    []Oge
+	cubuk     []Cubuk
+	cekilen   *Cubuk
+	onSira    []string // videos to prepare while idle
+	sonSure   string
+	onDenendi map[string]bool
+	sesKaydet bool
+	is        chan func()
+	oy        *oynatici
+	sonTus    time.Time
+	net       bool
+	canli     bool // running from the USB stick
+	cik       int
+	bitti     bool
+	kirli     bool
+	mesgul    bool
+	zorla     bool
+	netBak    time.Time
+	hatalar   []string
+	kuyruk    []cekirdek.Video
+	inen      string
+	pinYan    int
+	pinKil    time.Time
 }
 
 func veriDizini() string {
@@ -89,7 +102,7 @@ func menu() int {
 		log.Print(err)
 		return 1
 	}
-	u := &Uyg{d: d, y: yt.Yeni(d), s: ses.Yeni(d), p: p, t: c.Yeni(G, Y), is: make(chan func(), 64), sonTus: time.Now(), net: true}
+	u := &Uyg{d: d, y: yt.Yeni(d), s: ses.Yeni(d), p: p, t: c.Yeni(G, Y), is: make(chan func(), 64), sonTus: time.Now(), net: true, onDenendi: map[string]bool{}}
 	b, _ := os.ReadFile("/proc/cmdline")
 	u.canli = strings.Contains(string(b), "boot=live") || os.Getenv("VIDEOLARIM_CANLI") != ""
 	if d.Ayar.Depo == "" {
@@ -105,6 +118,8 @@ func menu() int {
 	case d.Ayar.Pin == "":
 		u.ac(u.pinYeni(true))
 	}
+	ses.Duzey(d.Ayar.SesDuzeyi)
+	time.AfterFunc(4*time.Second, u.y.Isit)
 	u.dongu()
 	u.s.Dur()
 	d.DurumYaz()
@@ -183,6 +198,7 @@ func (u *Uyg) ciz() {
 		return
 	}
 	e := u.ust()
+	u.cubuk, u.onSira = nil, nil
 	u.ogeler = e.Kur(u.t)
 	i := u.odakNo()
 	if i >= 0 {
@@ -220,7 +236,6 @@ func (u *Uyg) odakla(i int) {
 	if !u.ust().Acik {
 		u.s.Soyle(u.ogeler[i].Ses, 300*time.Millisecond)
 	}
-	u.onHazirla(u.ogeler[i].K)
 }
 
 func (u *Uyg) olay(o c.Olay) {
@@ -236,15 +251,18 @@ func (u *Uyg) olay(o c.Olay) {
 	if o.Tus != nil {
 		switch o.Tus.Sym {
 		case c.SesAc:
-			ses.Seviye("5%+")
+			u.sesDegis(5)
 			return
 		case c.SesKis:
-			ses.Seviye("5%-")
+			u.sesDegis(-5)
 			return
 		case c.SesKapat:
-			ses.Seviye("toggle")
+			u.sesDegis(-100)
 			return
 		}
+	}
+	if u.cek(o) {
+		return
 	}
 	if u.oy != nil && u.oy.basladi {
 		u.oy.olay(o)
@@ -293,6 +311,58 @@ func (u *Uyg) olay(o c.Olay) {
 			}
 		}
 	}
+}
+
+// cek handles dragging of a bar.
+func (u *Uyg) cek(o c.Olay) bool {
+	if o.Tikla {
+		for i := range u.cubuk {
+			if (image.Point{X: o.X, Y: o.Y}).In(u.cubuk[i].R) {
+				b := u.cubuk[i]
+				u.cekilen = &b
+				break
+			}
+		}
+	}
+	if u.cekilen == nil {
+		return o.Birak || o.Surukle
+	}
+	if o.Tikla || o.Surukle {
+		u.cekilen.Cek(o.X, o.Y)
+	} else if o.Birak {
+		if u.cekilen.Son != nil {
+			u.cekilen.Son()
+		}
+		u.cekilen = nil
+	}
+	u.kirli = true
+	return true
+}
+
+// sesAyarla sets, shows and remembers the volume.
+func (u *Uyg) sesAyarla(n int) {
+	n = max(0, min(100, n))
+	if n != u.d.Ayar.SesDuzeyi {
+		u.d.Ayar.SesDuzeyi = n
+		ses.Duzey(n)
+		u.sesKaydet = true
+	}
+	if u.oy != nil && u.oy.basladi {
+		u.oy.goster()
+	}
+	u.kirli = true
+}
+
+func (u *Uyg) sesDegis(d int) { u.sesAyarla(u.d.Ayar.SesDuzeyi + d) }
+
+// sesCubugu draws the volume bar and makes it draggable.
+func (u *Uyg) sesCubugu(t *c.Tuval, r image.Rectangle) {
+	t.Kutu(r, r.Dy()/2, c.Cizgi)
+	w := r.Dx() * u.d.Ayar.SesDuzeyi / 100
+	t.Kutu(image.Rect(r.Min.X, r.Min.Y, r.Min.X+max(r.Dy(), w), r.Max.Y), r.Dy()/2, c.Vurgu)
+	x, y := r.Min.X+max(r.Dy()/2, min(r.Dx()-r.Dy()/2, w)), (r.Min.Y+r.Max.Y)/2
+	t.Kutu(c.R(x-13, y-13, 26, 26), 13, c.Beyaz)
+	u.cubuk = append(u.cubuk, Cubuk{R: r.Inset(-16), Cek: func(x, _ int) { u.sesAyarla((x - r.Min.X) * 100 / r.Dx()) }})
 }
 
 func (u *Uyg) bas(i int) {

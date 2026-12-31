@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -39,15 +40,22 @@ type Yt struct {
 	D        *cekirdek.Depo
 	kilit    sync.Mutex
 	adresler map[string]Adres
+	yavas    map[string]bool // videos the short route failed for
+	h        hizmet
 }
 
 type Adres struct {
 	URL   []string
 	UA    string
 	Zaman time.Time
+	Hizli bool          // came from the short route
+	Sure  time.Duration // how long it took
+	Bicim string
 }
 
-func Yeni(d *cekirdek.Depo) *Yt { return &Yt{D: d, adresler: map[string]Adres{}} }
+func Yeni(d *cekirdek.Depo) *Yt {
+	return &Yt{D: d, adresler: map[string]Adres{}, yavas: map[string]bool{}, h: hizmet{sira: make(chan struct{}, 1)}}
+}
 
 func (y *Yt) Dizin() string {
 	if b, err := os.ReadFile(y.D.Yol("ytdl", "guncel")); err == nil {
@@ -86,10 +94,17 @@ func eski(a, b string) bool {
 }
 
 func (y *Yt) komut(ctx context.Context, dizin string, arg ...string) *exec.Cmd {
-	a := append([]string{"-m", "yt_dlp", "--ignore-config", "--no-warnings", "--no-progress", "--socket-timeout", "20",
-		"--cache-dir", y.D.Yol("ytdl", "cache"), "--js-runtimes", "node:" + Node}, arg...)
-	c := exec.CommandContext(ctx, "python3", a...)
-	c.Env = append(os.Environ(), "PYTHONPATH="+dizin, "PYTHONDONTWRITEBYTECODE=", "LC_ALL=C.UTF-8")
+	return y.python(ctx, dizin, append(append([]string{"-m", "yt_dlp"}, y.genel()...), arg...)...)
+}
+
+func (y *Yt) genel() []string {
+	return []string{"--ignore-config", "--no-warnings", "--no-progress", "--socket-timeout", "20",
+		"--cache-dir", y.D.Yol("ytdl", "cache"), "--js-runtimes", "node:" + Node}
+}
+
+func (y *Yt) python(ctx context.Context, dizin string, arg ...string) *exec.Cmd {
+	c := exec.CommandContext(ctx, "python3", arg...)
+	c.Env = append(os.Environ(), "PYTHONPATH="+dizin, "LC_ALL=C.UTF-8")
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
 	c.WaitDelay = 3 * time.Second
@@ -244,21 +259,67 @@ func Indir(ctx context.Context, url string, sinir int64) ([]byte, error) {
 	return indir(ctx, url, sinir)
 }
 
-// Coz turns a video ID into playable addresses. Results are kept for 3 hours.
-func (y *Yt) Coz(ctx context.Context, id string) (Adres, error) {
+// The short route asks clients that need neither the web page nor the
+// JavaScript challenge, which takes longest here. The first of them also
+// serves "made for kids" videos. Anything it cannot do goes the normal way.
+var hizliYol = []string{"--extractor-args", "youtube:player_client=ios_producer,visionos;player_skip=webpage,configs,js,initial_data"}
+
+// Hazir returns an address that is still valid.
+func (y *Yt) Hazir(id string) (Adres, bool) {
 	y.kilit.Lock()
+	defer y.kilit.Unlock()
 	a, ok := y.adresler[id]
-	y.kilit.Unlock()
-	if ok && time.Since(a.Zaman) < 3*time.Hour {
+	return a, ok && time.Since(a.Zaman) < 3*time.Hour
+}
+
+// Coz turns a video ID into playable addresses. Results are kept for 3 hours.
+func (y *Yt) Coz(ctx context.Context, id string) (Adres, error) { return y.bul(ctx, id, true) }
+
+// OnCoz prepares a video ahead of time, only by the short route.
+func (y *Yt) OnCoz(ctx context.Context, id string) (Adres, error) { return y.bul(ctx, id, false) }
+
+func (y *Yt) bul(ctx context.Context, id string, uzun bool) (Adres, error) {
+	if a, ok := y.Hazir(id); ok {
 		return a, nil
 	}
-	a, err := y.coz(ctx, y.Dizin(), id)
-	if err == nil {
-		y.kilit.Lock()
-		y.adresler[id] = a
-		y.kilit.Unlock()
+	y.kilit.Lock()
+	hizli := !y.yavas[id]
+	y.kilit.Unlock()
+	bas := time.Now()
+	a, err := Adres{}, errors.New("hızlı yol kapalı")
+	if hizli {
+		a, err = y.coz(ctx, y.Dizin(), id, true)
 	}
-	return a, err
+	if err != nil && ctx.Err() == nil {
+		if hizli {
+			log.Printf("hızlı yol %s: %v", id, err)
+			y.Yavasla(id)
+		}
+		// Another request may have finished this video meanwhile.
+		if b, ok := y.Hazir(id); ok {
+			return b, nil
+		}
+		if !uzun {
+			return a, err
+		}
+		a, err = y.coz(ctx, y.Dizin(), id, false)
+	}
+	if err != nil {
+		return a, err
+	}
+	a.Sure = time.Since(bas)
+	log.Printf("%s hazır: %.1f sn, hızlı=%v, biçim %s", id, a.Sure.Seconds(), a.Hizli, a.Bicim)
+	y.kilit.Lock()
+	y.adresler[id] = a
+	y.kilit.Unlock()
+	return a, nil
+}
+
+// Yavasla makes the next attempt for id skip the short route.
+func (y *Yt) Yavasla(id string) {
+	y.kilit.Lock()
+	y.yavas[id] = true
+	y.kilit.Unlock()
 }
 
 func (y *Yt) Unut(id string) {
@@ -267,38 +328,29 @@ func (y *Yt) Unut(id string) {
 	y.kilit.Unlock()
 }
 
-func (y *Yt) coz(ctx context.Context, dizin, id string) (Adres, error) {
+func (y *Yt) coz(ctx context.Context, dizin, id string, hizli bool) (Adres, error) {
 	if !cekirdek.IDGecerli(id) {
 		return Adres{}, errors.New("geçersiz video")
 	}
-	ctx, iptal := context.WithTimeout(ctx, 2*time.Minute)
-	defer iptal()
-	b, err := calistir(y.komut(ctx, dizin, "-f", bicim, "-J", "--no-playlist", "--", "https://www.youtube.com/watch?v="+id))
+	arg, sure := []string{"-f", bicim, "--no-playlist"}, 3*time.Minute
+	if hizli {
+		arg, sure = append(arg, hizliYol...), 30*time.Second
+	}
+	c, err := y.sor(ctx, dizin, sure, "https://www.youtube.com/watch?v="+id, arg...)
 	if err != nil {
 		return Adres{}, err
 	}
-	type f struct {
-		URL     string            `json:"url"`
-		Headers map[string]string `json:"http_headers"`
-	}
-	var j struct {
-		f
-		Istenen []f `json:"requested_formats"`
-	}
-	if err := json.Unmarshal(b, &j); err != nil {
-		return Adres{}, err
-	}
-	l := j.Istenen
-	if len(l) == 0 {
-		l = []f{j.f}
-	}
-	a := Adres{Zaman: time.Now()}
-	for _, x := range l {
+	a := Adres{Zaman: time.Now(), Hizli: hizli}
+	for _, x := range c.Adres {
 		if !strings.HasPrefix(x.URL, "https://") {
 			return Adres{}, errors.New("video adresi alınamadı")
 		}
 		a.URL = append(a.URL, x.URL)
-		a.UA = x.Headers["User-Agent"]
+		a.UA = x.UA
+		a.Bicim = strings.TrimPrefix(a.Bicim+"+"+x.Bicim, "+")
+	}
+	if len(a.URL) == 0 {
+		return Adres{}, errors.New("video adresi alınamadı")
 	}
 	return a, nil
 }
@@ -444,8 +496,8 @@ func (y *Yt) Guncelle(ctx context.Context, deneme string) (string, error) {
 		return "", fmt.Errorf("yeni sürüm açılmadı: %w", err)
 	}
 	if deneme != "" {
-		if _, err := y.coz(ctx, hedef, deneme); err != nil {
-			if _, e := y.coz(ctx, y.Dizin(), deneme); e == nil {
+		if _, err := y.coz(ctx, hedef, deneme, false); err != nil {
+			if _, e := y.coz(ctx, y.Dizin(), deneme, false); e == nil {
 				os.RemoveAll(hedef)
 				return "", fmt.Errorf("yeni sürüm denemeyi geçemedi: %w", err)
 			}
@@ -488,6 +540,10 @@ func (y *Yt) kur(ctx context.Context, p pypi, hedef string) error {
 			}
 			break
 		}
+	}
+	// Compiled once here instead of at every start.
+	if b, err := exec.CommandContext(ctx, "python3", "-m", "compileall", "-q", hedef).CombinedOutput(); err != nil {
+		log.Printf("derleme: %v %.200s", err, b)
 	}
 	return os.WriteFile(filepath.Join(hedef, "SURUM"), []byte(p.Info.Version+"\n"), 0o644)
 }

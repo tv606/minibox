@@ -27,13 +27,18 @@ type oynatici struct {
 	sonraki int // index to play after closing, or -1
 	doldu   bool
 	bitince func()
+	hizli   bool    // address came from the short route
+	yeniden bool    // try again the normal way after closing
+	ev      bool    // go to the main menu after closing
+	hedef   float64 // position being dragged to, or -1
+	hedefT  time.Time
 }
 
 func (o *oynatici) v() cekirdek.Video { return o.l[o.i] }
 
 func (o *oynatici) basla(a yt.Adres) {
 	v := o.v()
-	o.sonraki = -1
+	o.sonraki, o.hedef = -1, -1
 	o.sure = v.Sure
 	k := o.u.d.Durum.Kaldi[v.ID]
 	o.u.s.Dur()
@@ -56,7 +61,9 @@ func (o *oynatici) haber(h oynat.Haber) {
 	if o.kapandi {
 		return
 	}
-	o.konum = h.Konum
+	if o.hedef < 0 && time.Since(o.hedefT) > 1200*time.Millisecond {
+		o.konum = h.Konum
+	}
 	if h.Sure > 0 {
 		o.sure = h.Sure
 	}
@@ -103,6 +110,12 @@ func (o *oynatici) bitti(h oynat.Haber) {
 	switch {
 	case o.doldu:
 		u.ac(u.sureDoldu())
+	case o.ev:
+		u.anaya()
+	case h.Hata && !o.kapandi && o.hizli && !o.basladi:
+		u.y.Unut(v.ID)
+		u.y.Yavasla(v.ID)
+		u.oynat(o.l, o.i)
 	case o.bitince != nil:
 		o.bitince()
 	case o.sonraki >= 0:
@@ -145,7 +158,7 @@ func (o *oynatici) goster() {
 	o.sonBak = time.Now()
 	if !o.cubuk {
 		o.cubuk = true
-		o.odak = 2
+		o.odak = oynatNo
 		o.u.p.CubukGoster(true)
 	}
 	o.u.kirli = true
@@ -153,6 +166,7 @@ func (o *oynatici) goster() {
 
 func (o *oynatici) gizle() {
 	o.cubuk = false
+	o.u.cubuk = nil
 	o.u.p.CubukGoster(false)
 }
 
@@ -186,20 +200,46 @@ func (o *oynatici) saniye() {
 	}
 }
 
-var dugmeler = []image.Rectangle{c.R(32, 516, 64, 64), c.R(770, 516, 64, 64), c.R(852, 514, 68, 68), c.R(938, 516, 64, 64)}
+var dugmeler = []image.Rectangle{c.R(28, 518, 60, 60), c.R(98, 518, 60, 60),
+	c.R(372, 520, 56, 56), c.R(438, 520, 56, 56), c.R(507, 512, 72, 72), c.R(592, 520, 56, 56), c.R(658, 520, 56, 56),
+	c.R(754, 520, 56, 56), c.R(940, 520, 56, 56)}
+
+const oynatNo = 4
+
+var sarma = c.R(32, 470, 960, 18)
 
 func (o *oynatici) bas(i int) {
 	switch i {
 	case 0:
 		o.kapat()
 	case 1:
-		o.atla(-1)
+		o.ev = true
+		o.kapat()
 	case 2:
+		o.atla(-1)
+	case 3:
+		o.sar(o.konum - 10)
+	case oynatNo:
 		o.durdu = !o.durdu
 		o.m.Durdur(o.durdu)
-	case 3:
+	case 5:
+		o.sar(o.konum + 10)
+	case 6:
 		o.atla(1)
+	case 7:
+		o.u.sesDegis(-10)
+	case 8:
+		o.u.sesDegis(10)
 	}
+}
+
+func (o *oynatici) sar(k float64) {
+	if o.sure <= 0 {
+		return
+	}
+	o.konum = max(0, min(k, o.sure-2))
+	o.hedef, o.hedefT = -1, time.Now()
+	o.m.Sar(o.konum)
 }
 
 func (o *oynatici) atla(d int) {
@@ -215,6 +255,15 @@ func (o *oynatici) olay(e c.Olay) {
 		return
 	}
 	if e.Tekerlek != 0 {
+		o.u.sesDegis(-5 * e.Tekerlek)
+		return
+	}
+	if e.Tus != nil && (e.Tus.Sym == c.TusYukari || e.Tus.Sym == c.TusAsagi) {
+		if e.Tus.Sym == c.TusYukari {
+			o.u.sesDegis(10)
+		} else {
+			o.u.sesDegis(-10)
+		}
 		return
 	}
 	acikti := o.cubuk
@@ -230,14 +279,14 @@ func (o *oynatici) olay(e c.Olay) {
 			}
 		}
 		if e.Tikla && e.Y < Y-c.CubukY {
-			o.bas(2)
+			o.bas(oynatNo)
 		}
 		return
 	}
 	switch e.Tus.Sym {
 	case c.TusBosluk:
-		o.odak = 2
-		o.bas(2)
+		o.odak = oynatNo
+		o.bas(oynatNo)
 	case c.TusEsc, c.TusSil:
 		o.bas(0)
 	case c.TusGir, 0xff8d:
@@ -246,11 +295,11 @@ func (o *oynatici) olay(e c.Olay) {
 		}
 	case c.TusSag, c.TusTab:
 		if acikti {
-			o.odak = (o.odak + 1) % 4
+			o.odak = (o.odak + 1) % len(dugmeler)
 		}
 	case c.TusSol:
 		if acikti {
-			o.odak = (o.odak + 3) % 4
+			o.odak = (o.odak + len(dugmeler) - 1) % len(dugmeler)
 		}
 	}
 }
@@ -261,22 +310,39 @@ func (o *oynatici) ciz() {
 	}
 	t := o.u.t
 	t.Doldur(c.R(0, Y-c.CubukY, G, c.CubukY), c.Zemin)
-	t.Kutu(c.R(32, 474, 960, 14), 7, c.Cizgi)
+	t.Kutu(sarma, 9, c.Cizgi)
 	if o.sure > 0 {
-		t.Kutu(c.R(32, 474, max(14, int(960*min(1, o.konum/o.sure))), 14), 7, c.Vurgu)
+		k := o.konum
+		if o.hedef >= 0 {
+			k = o.hedef
+		}
+		x := int(float64(sarma.Dx()) * max(0, min(1, k/o.sure)))
+		t.Kutu(c.R(sarma.Min.X, sarma.Min.Y, max(18, x), 18), 9, c.Vurgu)
+		t.Kutu(c.R(sarma.Min.X+max(0, min(sarma.Dx()-28, x-14)), sarma.Min.Y-5, 28, 28), 14, c.Beyaz)
 	}
-	t.Yaz(c.Kisalt(o.v().Ad, 620, 22, 700), 116, 548, 22, 700, c.Metin)
-	ad := []string{"geri", "onceki", "durdur", "sonraki"}
+	o.u.cubuk = []Cubuk{{R: image.Rect(0, Y-c.CubukY, G, 506), Cek: func(x, _ int) {
+		o.goster()
+		if o.sure > 0 {
+			o.hedef = o.sure * float64(max(0, min(sarma.Dx(), x-sarma.Min.X))) / float64(sarma.Dx())
+		}
+	}, Son: func() {
+		if o.hedef >= 0 && !o.kapandi {
+			o.sar(o.hedef)
+		}
+	}}}
+	t.Yaz(c.Kisalt(o.v().Ad, 184, 18, 700), 172, 548, 18, 700, c.Metin)
+	ad := []string{"geri", "ev", "onceki", "gerisar", "durdur", "ilerisar", "sonraki", "sesaz", "sescok"}
 	if o.durdu {
-		ad[2] = "oynat"
+		ad[oynatNo] = "oynat"
 	}
+	o.u.sesCubugu(t, c.R(830, 540, 90, 16))
 	for i, r := range dugmeler {
 		z, m, y := c.Panel, c.Metin, r.Dx()/2
-		if i == 2 {
+		if i == oynatNo {
 			z, m = c.Vurgu, c.Zemin
 		}
 		if i == o.odak {
-			t.Kutu(r.Inset(-7), y+7, c.Beyaz)
+			t.Kutu(r.Inset(-6), y+6, c.Beyaz)
 			t.Kutu(r.Inset(-3), y+3, c.Zemin)
 		}
 		t.Kutu(r, y, z)

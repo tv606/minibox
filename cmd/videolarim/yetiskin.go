@@ -650,8 +650,8 @@ func (u *Uyg) teknik() {
 			g := u.sayfa(t, "Teknik ekran")
 			t.Kutu(c.R(40, 96, 520, 296), 18, c.Beyaz)
 			for i, b := range bilgi {
-				t.Yaz(b[0], 60, 118+i*28, 16, 500, c.AcikS)
-				t.Yaz(c.Kisalt(b[1], 320, 16, 700), 220, 118+i*28, 16, 700, c.Zemin)
+				t.Yaz(b[0], 60, 116+i*26, 16, 500, c.AcikS)
+				t.Yaz(c.Kisalt(b[1], 320, 16, 700), 220, 116+i*26, 16, 700, c.Zemin)
 			}
 			t.Kutu(c.R(40, 406, 520, 172), 18, c.Beyaz)
 			t.Yaz("Son hatalar", 60, 430, 17, 700, c.Zemin)
@@ -730,7 +730,7 @@ func (u *Uyg) durumBilgi() [][2]string {
 		{"Boş RAM", fmt.Sprintf("%d / %d MB", bos/1024, top/1024)}, {"İşlemci ısısı", isi},
 		{"Menü sürümü", Yapi}, {"yt-dlp sürümü", u.y.Surum()},
 		{"Sistem", debianSurum()}, {"Son güncelleme", bosDeger(u.d.Durum.SonSistem)},
-		{"GitHub deposu", bosDeger(u.d.Ayar.Depo)},
+		{"GitHub deposu", bosDeger(u.d.Ayar.Depo)}, {"Son video açılışı", bosDeger(u.sonSure)},
 	}
 }
 
@@ -745,7 +745,7 @@ func (u *Uyg) videoTesti() {
 }
 
 func (u *Uyg) testOynat(ad string, a yt.Adres) {
-	o := &oynatici{u: u, l: []cekirdek.Video{{ID: "deneme", Ad: ad}}, iptal: func() {}, odak: 2}
+	o := &oynatici{u: u, l: []cekirdek.Video{{ID: "deneme", Ad: ad}}, iptal: func() {}, odak: oynatNo}
 	u.oy = o
 	u.ac(&Ekran{Ad: "yukleniyor", Acik: true, Geri: o.kapat, Kur: func(t *c.Tuval) []Oge {
 		t.Doldur(t.Rect, c.Zemin)
@@ -755,7 +755,7 @@ func (u *Uyg) testOynat(ad string, a yt.Adres) {
 	o.basla(a)
 }
 
-const denemeVideosu = "jNQXAc9IVRw" // the first YouTube video, short and stable
+const denemeVideosu = "jNQXAC9IVRw" // the first YouTube video, short and stable
 
 func (u *Uyg) youtubeTesti() {
 	var a yt.Adres

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/videolarim/videolarim/internal/cekirdek"
@@ -99,7 +100,10 @@ func (u *Uyg) anaMenu() *Ekran {
 		for i, a := range k {
 			l = append(l, u.karoOge(a, 36+i%4*243, 108+i/4*239, 221, 180, 20))
 		}
-		return append(l, yuvarlak("kapat", "kapat", "Bilgisayarı kapat", 928, 24, 60, func() { u.ac(u.kapatSor()) }))
+		u.sesCubugu(t, c.R(672, 45, 130, 18))
+		return append(l, yuvarlak("sesaz", "sesaz", "Sesi kıs", 584, 24, 60, func() { u.sesDegis(-10) }),
+			yuvarlak("sescok", "sescok", "Sesi aç", 830, 24, 60, func() { u.sesDegis(10) }),
+			yuvarlak("kapat", "kapat", "Bilgisayarı kapat", 928, 24, 60, func() { u.ac(u.kapatSor()) }))
 	}
 	return e
 }
@@ -135,7 +139,7 @@ func (u *Uyg) liste(ad string, l []cekirdek.Video) *Ekran {
 	e := &Ekran{Ad: "liste", Odak: "v:" + l[0].ID}
 	e.Kur = func(t *c.Tuval) []Oge {
 		t.Doldur(t.Rect, c.Zemin)
-		t.Yaz(c.Kisalt(ad, 500, 32, 800), 116, 54, 32, 800, c.Metin)
+		t.Yaz(c.Kisalt(ad, 500, 32, 800), 190, 54, 32, 800, c.Metin)
 		if u.d.Ayar.GunlukDk > 0 {
 			u.sureCubugu(t, 752)
 		}
@@ -154,11 +158,19 @@ func (u *Uyg) liste(ad string, l []cekirdek.Video) *Ekran {
 			o = append(o, u.karoOge(a, 36+i%3*325, 108+(i/3-kay)*239, 302, 180, 18))
 		}
 		if son > 1 {
-			h := max(40, 420*2/(son+1))
-			t.Kutu(c.R(1008, 108, 6, 420), 3, c.Panel)
-			t.Kutu(c.R(1008, 108+(420-h)*kay/max(1, son-1), 6, h), 3, c.Vurgu)
+			h := max(60, 420*2/(son+1))
+			t.Kutu(c.R(1002, 108, 14, 420), 7, c.Panel)
+			t.Kutu(c.R(1002, 108+(420-h)*kay/max(1, son-1), 14, h), 7, c.Vurgu)
+			u.cubuk = append(u.cubuk, Cubuk{R: c.R(990, 92, 34, 452), Cek: func(_, y int) {
+				s := max(0, min(son-1, ((y-108-h/2)*(son-1)+(420-h)/2)/max(1, 420-h)))
+				e.Odak = "v:" + l[s*3].ID
+			}})
 		}
-		return append(o, yuvarlak("geri", "geri", "Geri", 36, 24, 60, u.geri))
+		for i := kay * 3; i < min(len(l), kay*3+6); i++ {
+			u.onSira = append(u.onSira, l[i].ID)
+		}
+		return append(o, yuvarlak("geri", "geri", "Geri", 36, 24, 60, u.geri),
+			yuvarlak("ev", "ev", "Ana menü", 110, 24, 60, u.anaya))
 	}
 	return e
 }
@@ -246,25 +258,29 @@ func (u *Uyg) internetYok() *Ekran {
 
 // ---- playing ----
 
-func (u *Uyg) onHazirla(k string) {
-	if len(k) != 13 || k[:2] != "v:" || !u.net {
-		return
+// onHazirla looks up one visible video in advance, the focused one first, so
+// that pressing it starts at once.
+func (u *Uyg) onHazirla() bool {
+	if u.ust().Ad != "liste" || time.Since(u.sonTus) < time.Second {
+		return false
 	}
-	id := k[2:]
-	if u.d.Inmis(id) {
-		return
+	l := u.onSira
+	if o := u.ust().Odak; strings.HasPrefix(o, "v:") {
+		l = append([]string{o[2:]}, l...)
 	}
-	time.AfterFunc(2*time.Second, func() {
-		u.yap(func() {
-			if u.ust().Odak == k && u.oy == nil && !u.mesgul {
-				u.mesgul = true
-				go func() {
-					u.y.Coz(context.Background(), id)
-					u.yap(func() { u.mesgul = false })
-				}()
-			}
-		})
-	})
+	for _, id := range l {
+		if _, ok := u.y.Hazir(id); ok || u.onDenendi[id] || u.d.Inmis(id) {
+			continue
+		}
+		u.onDenendi[id] = true
+		u.mesgul = true
+		go func() {
+			u.y.OnCoz(context.Background(), id)
+			u.yap(func() { u.mesgul = false })
+		}()
+		return true
+	}
+	return false
 }
 
 func (u *Uyg) oynat(l []cekirdek.Video, i int) {
@@ -282,7 +298,7 @@ func (u *Uyg) oynat(l []cekirdek.Video, i int) {
 		return
 	}
 	ctx, iptal := context.WithCancel(context.Background())
-	o := &oynatici{u: u, l: l, i: i, iptal: iptal, odak: 2}
+	o := &oynatici{u: u, l: l, i: i, iptal: iptal, odak: oynatNo}
 	u.oy = o
 	e := &Ekran{Ad: "yukleniyor", Soyle: "Video açılıyor", Geri: func() { o.kapat() }}
 	bas := time.Now()
@@ -331,6 +347,10 @@ func (u *Uyg) oynat(l []cekirdek.Video, i int) {
 				}
 				return
 			}
+			if !yerel {
+				u.sonSure = fmt.Sprintf("%.0f sn (%s)", time.Since(bas).Seconds(), evetHayir(a.Hizli, "hızlı", "uzun yol"))
+			}
+			o.hizli = a.Hizli
 			o.basla(a)
 		})
 	}()

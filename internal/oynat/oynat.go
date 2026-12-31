@@ -10,6 +10,8 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 )
@@ -35,8 +37,8 @@ func Baslat(wid uint32, soket string, url []string, ua string, konum float64, ha
 	}
 	os.Remove(soket)
 	a := []string{"--no-config", fmt.Sprintf("--wid=%d", wid), "--input-ipc-server=" + soket, "--osc=no", "--osd-level=0",
-		"--input-default-bindings=no", "--input-vo-keyboard=no", "--input-cursor=no", "--cursor-autohide=no", "--terminal=no", "--ytdl=no",
-		"--vo=xv,x11", "--ao=alsa,pulse,null", "--hwdec=no", "--vd-lavc-fast=yes", "--vd-lavc-skiploopfilter=nonref", "--sws-scaler=fast-bilinear",
+		"--input-default-bindings=no", "--input-vo-keyboard=no", "--input-cursor=no", "--cursor-autohide=no", "--input-terminal=no", "--msg-color=no", "--msg-level=all=warn,statusline=no", "--ytdl=no",
+		"--vo=xv,x11", "--ao=alsa", "--audio-fallback-to-null=yes", "--hwdec=no", "--vd-lavc-fast=yes", "--vd-lavc-skiploopfilter=nonref", "--sws-scaler=fast-bilinear",
 		"--framedrop=decoder+vo", "--cache=yes", "--demuxer-max-bytes=48MiB", "--demuxer-max-back-bytes=8MiB", "--network-timeout=25",
 		"--stop-screensaver=no", fmt.Sprintf("--start=%.0f", konum)}
 	if ua != "" {
@@ -46,6 +48,7 @@ func Baslat(wid uint32, soket string, url []string, ua string, konum float64, ha
 		a = append(a, "--audio-file="+url[1])
 	}
 	m := &Mpv{soket: soket, kmt: exec.Command("mpv", append(a, "--", url[0])...)}
+	m.kmt.Stdout, m.kmt.Stderr = gunluk{}, gunluk{}
 	if err := m.kmt.Start(); err != nil {
 		return nil, err
 	}
@@ -77,6 +80,8 @@ func (m *Mpv) izle(haber func(Haber)) {
 	m.kilit.Unlock()
 	m.Komut("observe_property", 1, "time-pos")
 	m.Komut("observe_property", 2, "duration")
+	m.Komut("observe_property", 3, "current-ao")
+	sesiz := 0
 	h, hata := Haber{}, false
 	var son time.Time
 	s := bufio.NewScanner(c)
@@ -93,6 +98,19 @@ func (m *Mpv) izle(haber func(Haber)) {
 		}
 		switch e.Event {
 		case "property-change":
+			if e.Name == "current-ao" {
+				var ao string
+				json.Unmarshal(e.Data, &ao)
+				if ao != "" {
+					log.Printf("ses çıkışı: %s", ao)
+				}
+				// The sound card could not be opened: keep trying.
+				if ao == "null" && sesiz < 20 {
+					sesiz++
+					time.AfterFunc(2*time.Second, func() { m.Komut("ao-reload") })
+				}
+				continue
+			}
 			var v float64
 			if json.Unmarshal(e.Data, &v) != nil {
 				continue
@@ -130,6 +148,23 @@ func (m *Mpv) Komut(a ...any) {
 	m.c.SetWriteDeadline(time.Now().Add(time.Second))
 	m.c.Write(append(b, '\n'))
 }
+
+// gunluk passes mpv's warnings on without the long signed addresses.
+type gunluk struct{}
+
+var adres = regexp.MustCompile(`https?://[^\s'"]+`)
+
+func (gunluk) Write(b []byte) (int, error) {
+	for _, s := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		if s = strings.TrimSpace(s); s != "" {
+			log.Printf("mpv: %.300s", adres.ReplaceAllString(s, "<adres>"))
+		}
+	}
+	return len(b), nil
+}
+
+// Sar jumps to a position in seconds.
+func (m *Mpv) Sar(sn float64) { m.Komut("seek", sn, "absolute+keyframes") }
 
 func (m *Mpv) Durdur(evet bool) { m.Komut("set_property", "pause", evet) }
 
